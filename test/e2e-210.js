@@ -1929,7 +1929,7 @@ async function closeWin(dom, label) {
       ok("i18n: clave " + k + " ×5 idiomas", i1.split(k + ":").length - 1 === 5);
     });
     ok("i18n: whatsNew 2.9.0 ×5 idiomas", i1.split('whatsNew: "2.9.0"').length - 1 === 5);
-    ok("versiones: worker APP + sw cache 1709 + app 1674 + i18n 1682", wk.indexOf('const APP = "2.9.0"') >= 0 && R("public/assets/vexora.js").indexOf('app: "2.9.0"') >= 0 && R("public/sw.js").indexOf("vexora-1709") >= 0 && R("public/sw.js").indexOf("./community.html") >= 0 && R("public/index.html").indexOf("app.js?v=1674") >= 0 && R("public/index.html").indexOf("i18n.js?v=1682") >= 0 && R("public/index.html").indexOf("app.css?v=1670") >= 0);
+    ok("versiones: worker APP + sw cache 1711 + app 1674 + i18n 1682", wk.indexOf('const APP = "2.9.0"') >= 0 && R("public/assets/vexora.js").indexOf('app: "2.9.0"') >= 0 && R("public/sw.js").indexOf("vexora-1711") >= 0 && R("public/sw.js").indexOf("./community.html") >= 0 && R("public/index.html").indexOf("app.js?v=1674") >= 0 && R("public/index.html").indexOf("i18n.js?v=1682") >= 0 && R("public/index.html").indexOf("app.css?v=1711") >= 0);
     ok("UI limpia: ayuda recortada a 4 párrafos (flash/gates)", (R("public/index.html").match(/class="help"/g) || []).length === 4);
     ok("admin SHU-style: stat cards con etiqueta arriba + gráfico sin azul", R("public/admin.html").indexOf("column-reverse") >= 0 && R("public/admin.html").indexOf("5577b5") === -1);
     ok("dash SHU: trip-bar con datapoints + nota de datos inexactos", R("public/index.html").indexOf("vTripPts") >= 0 && R("public/index.html").indexOf("dash-note") >= 0 && R("public/assets/app.js").indexOf("vTripPts") >= 0);
