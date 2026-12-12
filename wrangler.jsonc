@@ -31,6 +31,7 @@
   // public/ + server/worker.js con «npm run build» — no editar protected/).
   "assets": {
     "directory": "./protected",
+    "binding": "ASSETS",
     // /cfw/ sirve cfw/index.html y las URLs .html se limpian
     "html_handling": "auto-trailing-slash",
     // Rutas desconocidas -> public/404.html con estado 404 real

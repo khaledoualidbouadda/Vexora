@@ -26,8 +26,9 @@ const OBFUSCATE = [
   "assets/flasher.js", "assets/sim.js", "assets/live.js",
   "assets/app.js", "assets/extra.js", "assets/polish.js", "assets/tire.js",
   "cfw/assets/cfw.js",
-  "forge/assets/zip3.js", "forge/assets/app.js",
 ];
+const FORGE_JS = ["forge/assets/zip3.js", "forge/assets/app.js"];
+const FORGE_HTML = "forge/index.html";
 
 // Worker del servidor (v1.8.0): server/worker.js -> protected/_worker.js.
 // Ofuscado SIN selfDefending (no hace falta en servidor y es más fiable en workerd);
@@ -104,13 +105,24 @@ async function minifyInlineHtml(html) {
 }
 
 (async () => {
+  // Forge no está incluido en algunas distribuciones del código fuente.
+  // Si se restaura, exigir el conjunto completo para no publicar un Forge roto.
+  const forgeFiles = [...FORGE_JS, FORGE_HTML];
+  const presentForgeFiles = forgeFiles.filter(rel => fs.existsSync(path.join(SRC, rel)));
+  if (presentForgeFiles.length && presentForgeFiles.length !== forgeFiles.length) {
+    const missing = forgeFiles.filter(rel => !presentForgeFiles.includes(rel));
+    throw new Error("Forge incompleto; faltan: " + missing.join(", "));
+  }
+  const hasForge = presentForgeFiles.length === forgeFiles.length;
+  if (!hasForge) console.warn("Forge no incluido: se generará el sitio sin Forge.");
+
   if (fs.existsSync(DST)) fs.rmSync(DST, { recursive: true, force: true });
   copyDir(SRC, DST);
   console.log("copiado public/ -> protected/");
 
   // Ofuscar JS propio
   let i = 0;
-  for (const rel of OBFUSCATE) {
+  for (const rel of [...OBFUSCATE, ...(hasForge ? FORGE_JS : [])]) {
     const p = path.join(DST, rel);
     const src = fs.readFileSync(p, "utf8");
     const res = JavaScriptObfuscator.obfuscate(src, OBF_OPTS("f" + (i++) + "x"));
@@ -138,9 +150,12 @@ async function minifyInlineHtml(html) {
   console.log("assets   protected/.assetsignore (_worker.js excluido de assets)");
 
   // HTML: comentarios fuera + inline minificado
-  for (const rel of ["index.html", "cfw/index.html", "forge/index.html", "404.html", "admin.html"]) {
+  for (const rel of ["index.html", "cfw/index.html", ...(hasForge ? [FORGE_HTML] : []), "404.html", "admin.html"]) {
     const p = path.join(DST, rel);
     let h = fs.readFileSync(p, "utf8");
+    if (rel === "index.html" && !hasForge) {
+      h = h.replace(/\s*<script\s+src=["']\/?forge\/assets\/zip3\.js(?:\?[^"']*)?["']\s*><\/script>/i, "");
+    }
     h = await minifyInlineHtml(h);
     fs.writeFileSync(p, h);
     console.log("html     ", rel);
