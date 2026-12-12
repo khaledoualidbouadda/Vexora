@@ -19,7 +19,7 @@ npx wrangler pages dev protected --port 8788 --ip 127.0.0.1 \
   --binding RESEND_API_KEY=test-key \
   --binding GROQ_API_KEY=test-groq-key \
   --persist-to .wrangler/state
-# wait for: curl http://127.0.0.1:8788/api/health → {"maint":1,...}
+# wait for: curl http://127.0.0.1:8788/api/health → {"maint":0,...}
 ```
 
 `RESEND_API_KEY=test-key` activates **stub mode** (no real emails; codes readable via `/admin/api/riders/codes` with an admin token). `GROQ_API_KEY=test-groq-key` makes Groq calls fall back gracefully.

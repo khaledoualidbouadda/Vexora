@@ -878,7 +878,7 @@ const VexoraServer = (() => {
   const DEFAULT_FLAGS = {
     tire: 1,
     cfw: 1,
-    maint: 1,
+    maint: 0,
     vxfw: 0
   };
   let flagsCache = {
@@ -1021,7 +1021,7 @@ const VexoraServer = (() => {
       const out = {
         tire: 1,
         cfw: 1,
-        maint: 1,
+        maint: 0,
         vxfw: 0,
         aibot: 1
       };
@@ -1031,8 +1031,6 @@ const VexoraServer = (() => {
         if (row.k === "openedFor") openedFor = String(row.v || "");
         if (row.k === "maintReason") out.maintReason = cleanReason(row.v);
       }
-      const token = String(env && env.CF_PAGES_COMMIT_SHA || APP);
-      if (out.maint === 0 && openedFor !== token) out.maint = 1;
       out.openedFor = openedFor;
       flagsCache = {
         data: out,

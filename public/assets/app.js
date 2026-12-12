@@ -1,54 +1,5 @@
 (() => {
-  let gated = false;
   const $ = s => document.querySelector(s);
-  (function accessGate() {
-    let tok = null;
-    try {
-      tok = JSON.parse(localStorage.getItem("vexora.access") || "null");
-    } catch (e) {}
-    if (tok && tok.exp && tok.exp > Date.now()) return;
-    const ov = $("#accessOverlay");
-    if (!ov) return;
-    ov.style.display = "flex";
-    try {
-      localStorage.removeItem("vexora.access");
-    } catch (e) {}
-    const lo2 = $("#legalOverlay");
-    if (lo2) lo2.style.display = "none";
-    const err = $("#accErr"), btn = $("#accGo");
-    if (btn) btn.addEventListener("click", async () => {
-      const code = (($("#accCode") || {}).value || "").trim();
-      if (!code) return;
-      btn.disabled = true;
-      if (err) err.textContent = "";
-      try {
-        const r = await fetch("/api/access", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            code: code
-          })
-        });
-        const j = await r.json().catch(() => null);
-        if (r.ok && j && j.ok) {
-          try {
-            localStorage.setItem("vexora.access", JSON.stringify({
-              exp: j.exp
-            }));
-          } catch (e) {}
-          location.reload();
-          return;
-        }
-        if (err) err.textContent = j && j.error || "Invalid code";
-      } catch (e) {
-        if (err) err.textContent = "Network error";
-      }
-      btn.disabled = false;
-    });
-    gated = true;
-  })();
   window.VexoraUnlock = function() {
     let pend = null;
     function ok() {
@@ -116,7 +67,6 @@
       _resolve: _resolve
     };
   }();
-  if (gated) return;
   const $$ = s => [ ...document.querySelectorAll(s) ];
   const on = (sel, ev, fn) => {
     const el = $(sel);

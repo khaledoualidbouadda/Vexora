@@ -264,13 +264,6 @@ async function openPage(url, origin, opts) {
           w.localStorage.setItem("vexora.disc", opts.disc);
         } catch (e) {}
       }
-      if (!(opts && opts.noAccess)) {
-        try {
-          w.localStorage.setItem("vexora.access", JSON.stringify({
-            exp: Date.now() + 864e5
-          }));
-        } catch (e) {}
-      }
       try {
         const ctxStub = new Proxy({}, {
           get: (t, k) => k === "measureText" ? () => ({
@@ -325,25 +318,35 @@ async function closeWin(dom, label) {
 }
 
 (async () => {
-  console.log("== 0 · Deploy por defecto (mantenimiento ON) ==");
+  const lo = await jpost("/admin/api/login", { password: ADMIN_PASS });
+  ok("login admin ok → token", lo.status === 200 && lo.body.ok === true && typeof lo.body.token === "string" && lo.body.token.length > 70);
+  const TOKEN = lo.body.token;
+  ok("webhook: canal oficial horneado por defecto (source=default)", (await jadmin("GET", "/admin/api/webhook", null, TOKEN)).body.source === "default");
+  ok("webhook: override anti-spam a hook muerto para los tests", (await jadmin("POST", "/admin/api/webhook", { url: "http://127.0.0.1:1/hook" }, TOKEN)).body.ok === true);
+  console.log("== 0 · Deploy por defecto (mantenimiento OFF) ==");
   {
     const h0 = await jget("/api/health");
-    ok("deploy fresco: health maint=1 por defecto", h0.status === 200 && h0.body && h0.body.maint === 1);
+    ok("deploy fresco: health maint=0 por defecto", h0.status === 200 && h0.body && h0.body.maint === 0);
     const p0 = await fetch(BASE + "/", {
       headers: {
         "cf-connecting-ip": TEST_IP
       }
     });
     const t0 = await p0.text();
-    ok("deploy fresco: / sigue pública (landing) con maint=1", p0.status === 200 && t0.indexOf("Open Vexora Tuning") >= 0);
+    ok("deploy fresco: / sigue pública (landing)", p0.status === 200 && t0.indexOf("Open Vexora Tuning") >= 0);
     const p0a = await fetch(BASE + "/app", {
       headers: {
         "cf-connecting-ip": TEST_IP
       }
     });
     const t0a = await p0a.text();
-    ok("deploy fresco: /app → 503 mantenimiento (logo + Scheduled maintenance)", p0a.status === 503 && t0a.indexOf("/assets/mark.png") >= 0 && t0a.indexOf("Scheduled maintenance") >= 0);
-    ok("deploy fresco: /admin queda abierto (para poder abrir la app)", (await fetch(BASE + "/admin")).status === 200);
+    ok("deploy fresco: /app abierta", p0a.status === 200 && t0a.indexOf('id="vChart"') >= 0);
+    ok("deploy fresco: /admin queda abierto", (await fetch(BASE + "/admin")).status === 200);
+    const m0 = await jadmin("POST", "/admin/api/flags", { flags: { tire: true, cfw: true, maint: true } }, TOKEN);
+    ok("maintenance activado desde el panel", m0.status === 200 && m0.body.flags.maint === 1);
+    const maintPage = await fetch(BASE + "/app");
+    const maintHtml = await maintPage.text();
+    ok("maint: /app → 503 mantenimiento (logo + Scheduled maintenance)", maintPage.status === 503 && maintHtml.indexOf("/assets/mark.png") >= 0 && maintHtml.indexOf("Scheduled maintenance") >= 0);
     const FSECRET = "test-secret-local";
     const fcrypto = require("crypto");
     const fkey = fcrypto.createHash("sha256").update("vexora-founder-key:" + FSECRET).digest();
@@ -402,17 +405,8 @@ async function closeWin(dom, label) {
         cookie: "vexora_ft=" + fExpTok
       }
     })).status === 503);
-    ok("founder: /app en maint lleva link Founder login", t0a.indexOf("Founder login") >= 0);
+    ok("founder: /app en maint lleva link Founder login", maintHtml.indexOf("Founder login") >= 0);
   }
-  const lo = await jpost("/admin/api/login", {
-    password: ADMIN_PASS
-  });
-  ok("login admin ok → token", lo.status === 200 && lo.body.ok === true && typeof lo.body.token === "string" && lo.body.token.length > 70);
-  const TOKEN = lo.body.token;
-  ok("webhook: canal oficial horneado por defecto (source=default)", (await jadmin("GET", "/admin/api/webhook", null, TOKEN)).body.source === "default");
-  ok("webhook: override anti-spam a hook muerto para los tests", (await jadmin("POST", "/admin/api/webhook", {
-    url: "http://127.0.0.1:1/hook"
-  }, TOKEN)).body.ok === true);
   const FLAG_TTL_MS = 5300;
   async function waitFlags(pred, label) {
     for (let i = 0; i < 60; i++) {
@@ -448,7 +442,6 @@ async function closeWin(dom, label) {
       }
     }, TOKEN);
     ok("abrir la app desde el panel: maint=0 guardado", on.status === 200 && on.body.ok === true && on.body.flags.maint === 0);
-    ok("abrir registra openedFor (token del deploy → el próximo deploy re-cierra)", typeof on.body.flags.openedFor === "string" && on.body.flags.openedFor.length > 0, "openedFor=" + JSON.stringify(on.body.flags.openedFor));
     await waitMaint(0);
   }
   {
@@ -1681,7 +1674,7 @@ async function closeWin(dom, label) {
     ok("app: hideMaint oculta el overlay", a.eval("document.querySelector('#vexoraMaintOverlay').style.display") === "none");
     const R = p => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
     ok("tire.js/cfw.js detectan maintenance (503 → overlay)", R("public/assets/tire.js").indexOf('"maintenance"') >= 0 && R("public/cfw/assets/cfw.js").indexOf('"maintenance"') >= 0);
-    ok("worker: MAINT_HTML + gate + auto-recuperación", R("server/worker.js").indexOf("MAINT_HTML") >= 0 && R("server/worker.js").indexOf('"/api/health"') >= 0 && R("server/worker.js").indexOf("openedFor") >= 0);
+    ok("worker: MAINT_HTML + gate + auto-recuperación", R("server/worker.js").indexOf("MAINT_HTML") >= 0 && R("server/worker.js").indexOf('"/api/health"') >= 0);
   }
   console.log("== K · Live ext 2.1: asistente de combo + editor + flash propio ==");
   {
@@ -1936,8 +1929,8 @@ async function closeWin(dom, label) {
       ok("i18n: clave " + k + " ×5 idiomas", i1.split(k + ":").length - 1 === 5);
     });
     ok("i18n: whatsNew 2.9.0 ×5 idiomas", i1.split('whatsNew: "2.9.0"').length - 1 === 5);
-    ok("versiones 2.3.2.51: worker APP + sw cache 1697 + i18n 1679", wk.indexOf('const APP = "2.9.0"') >= 0 && R("public/assets/vexora.js").indexOf('app: "2.9.0"') >= 0 && R("public/sw.js").indexOf("vexora-1708") >= 0 && R("public/sw.js").indexOf("./community.html") >= 0 && R("public/index.html").indexOf("app.js?v=1673") >= 0 && R("public/index.html").indexOf("i18n.js?v=1681") >= 0 && R("public/index.html").indexOf("app.css?v=1670") >= 0);
-    ok("UI limpia: ayuda recortada a 5 párrafos (flash/gates)", (R("public/index.html").match(/class="help"/g) || []).length === 5);
+    ok("versiones: worker APP + sw cache 1709 + app 1674 + i18n 1682", wk.indexOf('const APP = "2.9.0"') >= 0 && R("public/assets/vexora.js").indexOf('app: "2.9.0"') >= 0 && R("public/sw.js").indexOf("vexora-1709") >= 0 && R("public/sw.js").indexOf("./community.html") >= 0 && R("public/index.html").indexOf("app.js?v=1674") >= 0 && R("public/index.html").indexOf("i18n.js?v=1682") >= 0 && R("public/index.html").indexOf("app.css?v=1670") >= 0);
+    ok("UI limpia: ayuda recortada a 4 párrafos (flash/gates)", (R("public/index.html").match(/class="help"/g) || []).length === 4);
     ok("admin SHU-style: stat cards con etiqueta arriba + gráfico sin azul", R("public/admin.html").indexOf("column-reverse") >= 0 && R("public/admin.html").indexOf("5577b5") === -1);
     ok("dash SHU: trip-bar con datapoints + nota de datos inexactos", R("public/index.html").indexOf("vTripPts") >= 0 && R("public/index.html").indexOf("dash-note") >= 0 && R("public/assets/app.js").indexOf("vTripPts") >= 0);
     ok("dash SHU: claves tripRec/tripPts/dashNote ×5 idiomas", [ "tripRec", "tripPts", "dashNote" ].every(k => i1.split(k + ":").length - 1 === 5));
@@ -2463,7 +2456,7 @@ async function closeWin(dom, label) {
       }
       return true;
     });
-    ok("comunidad: tab propia + cuenta por pasos + report modal + foto (claves ×5)", R("public/index.html").indexOf("view-community") >= 0 && R("public/index.html").indexOf('data-view="community"') >= 0 && R("public/index.html").indexOf('use href="#i-tb-comm"') >= 0 && R("public/index.html").indexOf('id="ridFormReg1"') >= 0 && R("public/index.html").indexOf('id="ridFormReg3"') >= 0 && R("public/index.html").indexOf('id="ridWhyCard"') >= 0 && R("public/index.html").indexOf('id="btnDmPic"') >= 0 && [ "tabCommunity", "ridDmHint", "ridWhySend", "ridThanks", "ridModerated" ].every(k => i1.split(k + ":").length - 1 === 5) && R("public/assets/app.js").indexOf("vexora.riderTok") >= 0 && R("public/assets/app.js").indexOf("ridModerated") >= 0 && R("public/index.html").indexOf('href="/community/"') >= 0 && [ "commOpenFeed", "commOpenVex", "commFollow", "commPublish", "commMod", "commSaved", "commForYou", "commFollowingTab", "commShare", "commLinkCopied", "commNotifs", "commLikedYour", "commCommentedYour", "commFollowedYou", "commNoNotifs", "commReport", "commReply", "commReplyTo", "commHoldDel", "commCancel", "commConfirmDelC", "commLikedCmt", "commBack", "commCmts" ].every(k => i1.split('"' + k + '":').length - 1 === 5) && R("public/community.html").indexOf("cNavFeed") >= 0 && R("public/community.html").indexOf("cPostModal") >= 0 && R("public/community.html").indexOf("c-slide") >= 0 && R("public/community.html").indexOf("cTabFor") >= 0 && R("public/community.html").indexOf("c-bigheart") >= 0 && R("public/community.html").indexOf("cTabTop") >= 0 && R("public/community.html").indexOf("c-bell") >= 0 && R("public/community.html").indexOf("cNotifModal") >= 0 && R("public/community.html").indexOf("data-rep") >= 0 && R("public/community.html").indexOf("#cFeedList { height: 100%") >= 0 && R("public/community.html").indexOf("data-open=") < R("public/community.html").indexOf("data-rep=") && R("public/community.html").indexOf("data-rep=") < R("public/community.html").indexOf("data-share=") && R("public/community.html").indexOf('mine ? "" : \'<button type="button" class="c-rbtn" data-rep') < 0 && R("public/community.html").indexOf("cRepModal") >= 0 && R("public/community.html").indexOf("data-creply") >= 0 && R("public/community.html").indexOf("data-cmine") >= 0 && R("public/community.html").indexOf("data-clike") >= 0 && R("server/worker.js").indexOf("/api/comm/social") >= 0 && R("server/worker.js").indexOf("AS fing") >= 0 && R("server/worker.js").indexOf("LEFT JOIN comm_profile pr ON pr.rid = c.rid") >= 0 && R("public/community.html").indexOf("@keyframes cUp") >= 0 && R("public/community.html").indexOf("c-idrow") >= 0 && R("public/community.html").indexOf("c-cav") >= 0 && R("public/community.html").indexOf("row.fing") >= 0 && R("public/community.html").indexOf('data-soc="fers"') >= 0 && R("public/community.html").indexOf('.c-top").hidden = v !== "Feed"') >= 0 && R("public/community.html").indexOf("calc(66px + env(safe-area-inset-bottom))") >= 0 && R("public/community.html").indexOf("calc(112px + env(safe-area-inset-bottom))") >= 0 && R("public/community.html").indexOf('class="c-re"') >= 0 && [ "ridT", "ridLead", "ridFeedSub", "ridAcctT", "ridAcctSub", "ridStep1Sub", "ridStep2Sub", "ridStep3Sub", "ridLoginSub", "ridLoginT", "ridNewQ", "ridHaveQ", "ridNameBad", "ridPassNoMatch", "ridRidersSub", "ridChatSub", "ridDmPh", "ridFindPh", "ridWhyPh", "ridThanks" ].every(k => i1.split('"' + k + '":').length - 1 === 5) && R("public/index.html").indexOf('id="ridStepSub"') >= 0 && R("public/index.html").indexOf('data-i18n="ridFeedSub"') >= 0 && R("public/index.html").indexOf("ridAcctSub") < 0 && R("public/index.html").indexOf("rid-feed-cta") >= 0 && R("public/index.html").indexOf("rid-auth-cta") >= 0 && R("public/assets/app.css").indexOf(".rid-feed-cta { background: #fff") >= 0 && R("public/assets/app.css").indexOf(".rid-auth-cta { background: #2f6bff") >= 0 && R("server/worker.js").indexOf("idx_comm_follow_target ON comm_follow (target, rid)") >= 0 && R("server/worker.js").indexOf("idx_comm_post_rid ON comm_post (rid, id)") >= 0 && R("public/assets/app.js").indexOf('location.href = "/community/"') >= 0 && R("public/community.html").indexOf("--text: #3ddc84") >= 0 && R("public/index.html").indexOf('data-i18n="ridRidersSub"') >= 0 && R("public/index.html").indexOf('data-i18n="ridChatSub"') >= 0 && R("public/index.html").indexOf("app.js?v=1673") >= 0 && R("public/community.html").indexOf("fol.hidden") < 0 && R("public/community.html").indexOf("c-brand") < 0 && R("public/admin.html").indexOf("commRows") >= 0 && R("public/assets/app.css").indexOf(".rid-modal") >= 0);
+    ok("comunidad: tab propia + cuenta por pasos + report modal + foto (claves ×5)", R("public/index.html").indexOf("view-community") >= 0 && R("public/index.html").indexOf('data-view="community"') >= 0 && R("public/index.html").indexOf('use href="#i-tb-comm"') >= 0 && R("public/index.html").indexOf('id="ridFormReg1"') >= 0 && R("public/index.html").indexOf('id="ridFormReg3"') >= 0 && R("public/index.html").indexOf('id="ridWhyCard"') >= 0 && R("public/index.html").indexOf('id="btnDmPic"') >= 0 && [ "tabCommunity", "ridDmHint", "ridWhySend", "ridThanks", "ridModerated" ].every(k => i1.split(k + ":").length - 1 === 5) && R("public/assets/app.js").indexOf("vexora.riderTok") >= 0 && R("public/assets/app.js").indexOf("ridModerated") >= 0 && R("public/index.html").indexOf('href="/community/"') >= 0 && [ "commOpenFeed", "commOpenVex", "commFollow", "commPublish", "commMod", "commSaved", "commForYou", "commFollowingTab", "commShare", "commLinkCopied", "commNotifs", "commLikedYour", "commCommentedYour", "commFollowedYou", "commNoNotifs", "commReport", "commReply", "commReplyTo", "commHoldDel", "commCancel", "commConfirmDelC", "commLikedCmt", "commBack", "commCmts" ].every(k => i1.split('"' + k + '":').length - 1 === 5) && R("public/community.html").indexOf("cNavFeed") >= 0 && R("public/community.html").indexOf("cPostModal") >= 0 && R("public/community.html").indexOf("c-slide") >= 0 && R("public/community.html").indexOf("cTabFor") >= 0 && R("public/community.html").indexOf("c-bigheart") >= 0 && R("public/community.html").indexOf("cTabTop") >= 0 && R("public/community.html").indexOf("c-bell") >= 0 && R("public/community.html").indexOf("cNotifModal") >= 0 && R("public/community.html").indexOf("data-rep") >= 0 && R("public/community.html").indexOf("#cFeedList { height: 100%") >= 0 && R("public/community.html").indexOf("data-open=") < R("public/community.html").indexOf("data-rep=") && R("public/community.html").indexOf("data-rep=") < R("public/community.html").indexOf("data-share=") && R("public/community.html").indexOf('mine ? "" : \'<button type="button" class="c-rbtn" data-rep') < 0 && R("public/community.html").indexOf("cRepModal") >= 0 && R("public/community.html").indexOf("data-creply") >= 0 && R("public/community.html").indexOf("data-cmine") >= 0 && R("public/community.html").indexOf("data-clike") >= 0 && R("server/worker.js").indexOf("/api/comm/social") >= 0 && R("server/worker.js").indexOf("AS fing") >= 0 && R("server/worker.js").indexOf("LEFT JOIN comm_profile pr ON pr.rid = c.rid") >= 0 && R("public/community.html").indexOf("@keyframes cUp") >= 0 && R("public/community.html").indexOf("c-idrow") >= 0 && R("public/community.html").indexOf("c-cav") >= 0 && R("public/community.html").indexOf("row.fing") >= 0 && R("public/community.html").indexOf('data-soc="fers"') >= 0 && R("public/community.html").indexOf('.c-top").hidden = v !== "Feed"') >= 0 && R("public/community.html").indexOf("calc(66px + env(safe-area-inset-bottom))") >= 0 && R("public/community.html").indexOf("calc(112px + env(safe-area-inset-bottom))") >= 0 && R("public/community.html").indexOf('class="c-re"') >= 0 && [ "ridT", "ridLead", "ridFeedSub", "ridAcctT", "ridAcctSub", "ridStep1Sub", "ridStep2Sub", "ridStep3Sub", "ridLoginSub", "ridLoginT", "ridNewQ", "ridHaveQ", "ridNameBad", "ridPassNoMatch", "ridRidersSub", "ridChatSub", "ridDmPh", "ridFindPh", "ridWhyPh", "ridThanks" ].every(k => i1.split('"' + k + '":').length - 1 === 5) && R("public/index.html").indexOf('id="ridStepSub"') >= 0 && R("public/index.html").indexOf('data-i18n="ridFeedSub"') >= 0 && R("public/index.html").indexOf("ridAcctSub") < 0 && R("public/index.html").indexOf("rid-feed-cta") >= 0 && R("public/index.html").indexOf("rid-auth-cta") >= 0 && R("public/assets/app.css").indexOf(".rid-feed-cta { background: #fff") >= 0 && R("public/assets/app.css").indexOf(".rid-auth-cta { background: #2f6bff") >= 0 && R("server/worker.js").indexOf("idx_comm_follow_target ON comm_follow (target, rid)") >= 0 && R("server/worker.js").indexOf("idx_comm_post_rid ON comm_post (rid, id)") >= 0 && R("public/assets/app.js").indexOf('location.href = "/community/"') >= 0 && R("public/community.html").indexOf("--text: #3ddc84") >= 0 && R("public/index.html").indexOf('data-i18n="ridRidersSub"') >= 0 && R("public/index.html").indexOf('data-i18n="ridChatSub"') >= 0 && R("public/index.html").indexOf("app.js?v=1674") >= 0 && R("public/community.html").indexOf("fol.hidden") < 0 && R("public/community.html").indexOf("c-brand") < 0 && R("public/admin.html").indexOf("commRows") >= 0 && R("public/assets/app.css").indexOf(".rid-modal") >= 0);
     ok("unlock credit: línea del developer de SHU en la tarjeta restore", R("public/index.html").indexOf('data-i18n="unlockCredit"') >= 0 && R("public/cfw/assets/cfw.js").indexOf("uc.hidden = !showU") >= 0);
     const mDom = await openPage(BASE + "/app", BASE + "/");
     const wM = mDom.window;
@@ -2657,20 +2650,11 @@ async function closeWin(dom, label) {
     ok("cockpit: UI (horn/vol/dash/acc/charge) + regs 0x77/0x76/0x2E/0x6E/0x82", homeO.indexOf('id="btnHorn"') >= 0 && homeO.indexOf('id="segDash"') >= 0 && homeO.indexOf('id="segAcc"') >= 0 && cfwO2.indexOf("writeRegisterFlash(22, 0x77") >= 0 && cfwO2.indexOf("cWrite(22, 0x76") >= 0 && cfwO2.indexOf("cWrite(22, 0x2E") >= 0 && cfwO2.indexOf("cWrite(22, 0x6E") >= 0 && cfwO2.indexOf("cWrite(7, 0x82") >= 0);
     ok("cockpit: textos ×5 idiomas", i18nO.split("tCockpitT:").length - 1 === 5 && i18nO.split("noteCockpit:").length - 1 === 5);
     ok("odo: localizador + set solo-subir + revert + textos ×5", homeO.indexOf('id="btnOdoFind"') >= 0 && homeO.indexOf('id="btnOdoSet"') >= 0 && homeO.indexOf('id="btnOdoRevert"') >= 0 && cfwO2.indexOf("btnOdoSet") >= 0 && cfwO2.indexOf("vexora.odo.") >= 0 && i18nO.split("tOdoCard:").length - 1 === 5 && i18nO.split("odoOnlyUp:").length - 1 === 5 && i18nO.split("odoBle:").length - 1 === 5 && homeO.indexOf('id="odoFile"') >= 0 && homeO.indexOf('id="btnOdoPatch"') >= 0 && cfwO2.indexOf("btnOdoPatch") >= 0 && i18nO.split("odoPBad:").length - 1 === 5 && homeO.indexOf('id="btnOdoDiag"') >= 0 && cfwO2.indexOf("btnOdoDiag") >= 0 && i18nO.split("bOdoDiag:").length - 1 === 5);
-    const gDom = await openPage(BASE + "/app", BASE + "/", {
-      noLegal: true,
-      noAccess: true
-    });
+    const gDom = await openPage(BASE + "/app", BASE + "/", { noLegal: true });
     const wG = gDom.window;
-    await waitFor(() => {
-      try {
-        const el = wG.document.querySelector("#accessOverlay");
-        return el ? el.style.display : null;
-      } catch (e) {
-        return null;
-      }
-    }, 8e3, "gate boot");
-    ok("gate: sin código → access visible + legal oculta (no 10s stuck)", wG.document.querySelector("#accessOverlay").style.display !== "none" && wG.document.querySelector("#legalOverlay").style.display === "none");
+    await waitFor(() => !!wG.Vexora && !!wG.Vexora.withBle, 8e3, "app boot without access code");
+    ok("app sin código: legal visible y aplicación inicializada", !wG.document.querySelector("#accessOverlay") && !wG.document.querySelector("#legalOverlay").hidden && !!wG.Vexora.withBle);
+    await closeWin(gDom, "open access");
     try {
       await jadmin("POST", "/admin/api/flags", {
         flags: {
@@ -2692,7 +2676,7 @@ async function closeWin(dom, label) {
       }
     });
     const appHtml = await rAppH.text();
-    ok("app servida en /app (gate incluido)", rAppH.status === 200 && appHtml.indexOf("accessOverlay") >= 0);
+    ok("app servida en /app sin pedir código", rAppH.status === 200 && appHtml.indexOf("accessOverlay") < 0);
     ok("vxfw switch: 3 pestañas en el html (CFW + Motor visibles por defecto, VXFW oculta hasta el flag)", appHtml.indexOf('data-view="vxfw"') >= 0 && /data-view="vxfw" hidden/.test(appHtml) && appHtml.indexOf('data-view="cfw"') >= 0 && appHtml.indexOf('data-view="motor"') >= 0 && appHtml.indexOf('id="view-vxfw"') >= 0 && appHtml.indexOf('id="view-motor"') >= 0 && appHtml.indexOf('id="view-cfw"') >= 0);
     ok("vxfw: gate + best tune + tuning dentro de la vista", appHtml.indexOf('id="vxfwGate"') >= 0 && appHtml.indexOf('id="btnVxfwBest"') >= 0 && appHtml.indexOf('data-vxfw-lock="1"') >= 0 && appHtml.indexOf('id="panelDpc4"') >= 0 && appHtml.indexOf('id="btnVcu"') >= 0);
     ok("vxfw: Studio link actualizado (printspace) y solo F3 Pro", appHtml.indexOf("https://vexora.printspace.at/") >= 0 && appHtml.indexOf("duckdns") === -1 && appHtml.indexOf("F3 / F3 Pro") === -1 && appHtml.indexOf("Max G3 and F3 Pro take custom BLE payloads") >= 0);
