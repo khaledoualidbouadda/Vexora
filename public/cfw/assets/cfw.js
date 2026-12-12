@@ -79,7 +79,7 @@
       return el ? Number(el.value) : 0;
     }
     function syncLabels() {
-      $$("#view-cfw input[type=range], #view-motor input[type=range]").forEach((r) => {
+      $$("#view-cfw input[type=range], #view-motor input[type=range], #view-vxfw input[type=range]").forEach((r) => {
         const lab = document.querySelector('[data-for="' + r.id + '"]');
         if (lab) lab.textContent = r.value;
       });
@@ -95,7 +95,9 @@
       });
     }
     function markSeg(sel, id) {
-      $$(sel).forEach((b) => b.classList.toggle("is-on", b.id === id));
+      const selected = document.getElementById(id);
+      const segment = selected && selected.closest(".seg");
+      if (segment) $$("button", segment).forEach((b) => b.classList.toggle("is-on", b === selected));
     }
     function showMcuPanels() {
       const ns = $("#panelFwk"), ul = $("#panelUltra"), dp = $("#panelDpc4");
@@ -109,6 +111,7 @@
     function setVcu(ne, nd, ns, e, d, s) {
       const map = { "#n-eco": ne, "#n-drive": nd, "#n-sport": ns, "#eco": e, "#drive": d, "#sport": s };
       Object.keys(map).forEach((id) => {
+        if (map[id] == null) return;
         const el = $(id);
         if (el) el.value = String(map[id]);
         const lab = document.querySelector('[data-for="' + id.slice(1) + '"]');
@@ -194,7 +197,7 @@
     }
 
     /* ---------- UI (idéntica a v1.7.x) ---------------------------------- */
-    $$("#view-cfw input[type=range], #view-motor input[type=range]").forEach((r) => on(r, "input", syncLabels));
+    $$("#view-cfw input[type=range], #view-motor input[type=range], #view-vxfw input[type=range]").forEach((r) => on(r, "input", syncLabels));
     const capEl = $("#mcu-cap");
     if (capEl) capEl.addEventListener("input", () => {
       const v = Number(capEl.value) || 0;
@@ -687,7 +690,7 @@
       const okMsg = (window.I18N && I18N.t && I18N.t("shareOk")) || "Share link copied";
       try { await navigator.clipboard.writeText(url); note(okMsg); } catch (e) { note(url); }
     });
-    window.VexoraCfw = { build, summary, refreshBaseNote, shareTune, applyTune, _refreshFlags: loadFeatures };
+    window.VexoraCfw = { build, summary, refreshBaseNote, shareTune, applyTune, _refreshFlags: loadFeatures, _refreshMcuPanels: showMcuPanels };
   } catch (e) {
     console.error("cfw.js", e);
   }
@@ -712,6 +715,7 @@
   }
   function setLock(locked) {
     document.querySelectorAll("#view-vxfw [data-vxfw-lock]").forEach(function (el) { el.hidden = locked; });
+    if (!locked && window.VexoraCfw) VexoraCfw._refreshMcuPanels();
   }
   function probe() {
     const view = $("#view-vxfw");

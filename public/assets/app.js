@@ -194,6 +194,7 @@
     vcu: false,
     mcu: false
   };
+  let vxfwPlacements = [];
   function applyVxfwMode(on) {
     try {
       localStorage.setItem("vexora.vxfw", on ? "1" : "0");
@@ -201,6 +202,13 @@
     const body = document.body;
     if (!on) {
       body.classList.remove("mode-vxfw");
+      for (const { node, parent, next, hidden } of vxfwPlacements.reverse()) {
+        parent.insertBefore(node, next && next.parentNode === parent ? next : null);
+        if (node.hasAttribute("data-vxfw-lock")) node.hidden = hidden;
+      }
+      if (vxfwPlacements.length) window.dispatchEvent(new Event("vexora:model"));
+      vxfwPlacements = [];
+      if (document.querySelector("#view-vxfw.active") && typeof showView === "function") showView("cfw");
       return;
     }
     if (body.classList.contains("mode-vxfw")) return;
@@ -209,8 +217,12 @@
     const cfw = document.getElementById("view-cfw");
     const motor = document.getElementById("view-motor");
     if (vx && cfw && motor) {
-      Array.prototype.forEach.call(motor.querySelectorAll(".card"), c => vx.appendChild(c));
-      Array.prototype.forEach.call(cfw.querySelectorAll(".card"), c => vx.appendChild(c));
+      const moveCard = c => {
+        vxfwPlacements.push({ node: c, parent: c.parentNode, next: c.nextSibling, hidden: c.hidden });
+        vx.appendChild(c);
+      };
+      Array.prototype.forEach.call(motor.querySelectorAll(".card"), moveCard);
+      Array.prototype.forEach.call(cfw.querySelectorAll(".card"), moveCard);
       const gate = document.getElementById("vxfwGate");
       const head = vx.querySelector(".page-head");
       if (gate && head) vx.insertBefore(gate, head.nextSibling);
